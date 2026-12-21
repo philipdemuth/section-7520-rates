@@ -23,10 +23,14 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
   const res = await fetch(SOURCE, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; rates-updater)' } });
   if (!res.ok) throw new Error(`IRS page answered ${res.status}`);
   const found = parse(await res.text());
-  if (found.length < 3) throw new Error(`Only ${found.length} rates could be read from the IRS page. Its layout may have changed.`);
+  // Each January the IRS moves the finished year to its "prior years" page, so the table can be as short as one row.
+  if (found.length < 1) throw new Error('No rates could be read from the IRS page. Its layout may have changed.');
   const old = JSON.parse(readFileSync(FILE, 'utf8'));
   const merged = new Map(old.rates); for (const [ym, r] of found) merged.set(ym, r);
   const rates = [...merged].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-24);
+  // The saved months must run without a gap; a missing month means a row was not read.
+  const next = ym => { const [y, m] = ym.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
+  for (let i = 1; i < rates.length; i++) if (rates[i][0] !== next(rates[i - 1][0])) throw new Error(`No rate found for ${next(rates[i - 1][0])}. Not saved.`);
   for (let i = 1; i < rates.length; i++) if (Math.abs(rates[i][1] - rates[i - 1][1]) > 1.5) throw new Error(`Rate for ${rates[i][0]} (${rates[i][1]}) jumps too far from the month before. Not saved.`);
   if (JSON.stringify(rates) === JSON.stringify(old.rates)) { console.log('No change. Latest:', rates.at(-1).join(' ')); }
   else { writeFileSync(FILE, JSON.stringify({ source: SOURCE, updated: new Date().toISOString().slice(0, 10), rates }, null, 1) + '\n'); console.log('Updated. Latest:', rates.at(-1).join(' ')); }
